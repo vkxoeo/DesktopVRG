@@ -24,7 +24,9 @@ jobs:
           cat << 'EOF' > /tmp/Dockerfile.vrg_env
           FROM ghcr.io/telegramdesktop/tdesktop/centos_env:latest
           USER root
-          RUN git clone --branch v6.11.2 --depth=1 https://github.com/qt/qtmultimedia.git /tmp/qtmultimedia \
+          RUN QT_VER=$(ls /usr/local/include/QtCore/ | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -n1) \
+           && echo "Detected Qt version: $QT_VER" \
+           && git clone --branch "v${QT_VER}" --depth=1 https://github.com/qt/qtmultimedia.git /tmp/qtmultimedia \
            && cd /tmp/qtmultimedia \
            && /usr/local/bin/qt-cmake -B build -G Ninja \
                 -DCMAKE_INSTALL_PREFIX=/usr/local \
