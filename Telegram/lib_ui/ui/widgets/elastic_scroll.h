@@ -286,6 +286,7 @@ private:
 	void setState(ScrollState state);
 	[[nodiscard]] int willScrollTo(int position) const;
 	void tryScrollTo(int position, bool synthMouseMove = true);
+	void startSmoothScroll(int delta);
 	void applyScrollTo(int position, bool synthMouseMove = true);
 	void applyOverscroll(int overscroll);
 	[[nodiscard]] std::optional<int> lookupOverscrollPinnedEdge() const;
@@ -371,6 +372,9 @@ private:
 	bool _wheelDirectionLocked : 1 = false;
 	bool _insideBottomContentRequest : 1 = false;
 	bool _touchOwnerGesture : 1 = false;
+	bool _inSmoothScroll : 1 = false;
+
+	SmoothScrollDriver _smoothScroll;
 
 	Fn<bool(not_null<QWheelEvent*>)> _customWheelProcess;
 	Fn<bool(not_null<QTouchEvent*>)> _customTouchProcess;

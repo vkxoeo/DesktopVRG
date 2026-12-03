@@ -19,6 +19,7 @@ Licensed under GPLv3 with the same exceptions as the upstream project.
 #include "ui/painter.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/rp_widget.h"
+#include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -1160,6 +1161,17 @@ public:
 			rpl::never<bool>(),
 			Ru("Отрисовывает активный и выделенный чат в виде аккуратной "
 				"скруглённой карточки с отступами. Применяется сразу."));
+		VrgDetail::AddConfSwitch(
+			content,
+			Ru("Плавный скролл"),
+			"smooth_scroll",
+			true,
+			rpl::never<bool>(),
+			Ru("Сглаживает прокрутку колёсиком мыши в чатах, списках, "
+				"настройках и плеере VRG Music. Применяется сразу."),
+			[](bool value) {
+				Ui::SetSmoothScrollEnabled(value);
+			});
 		VrgDetail::AddConfSwitch(
 			content,
 			Ru("Скрыть истории сверху"),

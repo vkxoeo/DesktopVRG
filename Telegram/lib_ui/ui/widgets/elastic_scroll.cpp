@@ -922,8 +922,15 @@ bool ElasticScroll::handleWheelEvent(
 			if (!weak) {
 				return true;
 			}
-			tryScrollTo(_state.visibleFrom + delta);
-			_movement = Movement::None;
+			if (SmoothScrollEnabled() && (source == WheelSource::Wheel)) {
+				startSmoothScroll(delta);
+				if (weak) {
+					_movement = Movement::None;
+				}
+			} else {
+				tryScrollTo(_state.visibleFrom + delta);
+				_movement = Movement::None;
+			}
 		} else if (!_overscrollReturnAnimation.animating()) {
 			overscrollReturn();
 		}
@@ -1347,6 +1354,9 @@ void ElasticScroll::touchScrollFinish(bool cancelled) {
 
 void ElasticScroll::disableScroll(bool dis) {
 	_disabled = dis;
+	if (_disabled) {
+		_smoothScroll.stop();
+	}
 	if (_disabled && _st.hiding) {
 		_bar->toggle(false);
 	}
@@ -1421,6 +1431,9 @@ void ElasticScroll::setState(ScrollState state) {
 void ElasticScroll::applyScrollTo(int position, bool synthMouseMove) {
 	if (_disabled || !_widget) {
 		return;
+	}
+	if (!_inSmoothScroll) {
+		_smoothScroll.stop();
 	}
 	const auto weak = base::make_weak(this);
 	_dirtyState = true;
@@ -1523,6 +1536,38 @@ void ElasticScroll::tryScrollTo(int position, bool synthMouseMove) {
 	applyScrollTo(willScrollTo(position), synthMouseMove);
 }
 
+void ElasticScroll::startSmoothScroll(int delta) {
+	if (!delta || _disabled || !_widget) {
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	if (_smoothScroll.animating()) {
+		const auto projected = (_smoothScroll.target() + delta)
+			- _state.visibleFrom;
+		if (projected > 0) {
+			requestBottomContent(projected);
+			if (!weak) {
+				return;
+			}
+		}
+	}
+	_smoothScroll.start(
+		_state.visibleFrom,
+		delta,
+		[this](int pos) { return willScrollTo(pos); },
+		[this, weak](int pos) {
+			if (!weak || _disabled || !_widget || !SmoothScrollEnabled()) {
+				return false;
+			}
+			_inSmoothScroll = true;
+			applyScrollTo(willScrollTo(pos));
+			if (weak) {
+				_inSmoothScroll = false;
+			}
+			return weak != nullptr;
+		});
+}
+
 void ElasticScroll::sendWheelEvent(
 		Qt::ScrollPhase phase,
 		QPoint delta,
@@ -1616,7 +1661,11 @@ void ElasticScroll::keyPressEvent(QKeyEvent *e) {
 				return;
 			}
 		}
-		tryScrollTo(_state.visibleFrom + (up ? -step : step));
+		if (SmoothScrollEnabled()) {
+			startSmoothScroll(up ? -step : step);
+		} else {
+			tryScrollTo(_state.visibleFrom + (up ? -step : step));
+		}
 	} else if (key == Qt::Key_Home || key == Qt::Key_End) {
 		tryScrollTo((key == Qt::Key_Home) ? 0 : scrollTopMax());
 	} else {

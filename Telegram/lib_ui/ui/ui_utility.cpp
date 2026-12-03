@@ -21,6 +21,7 @@ namespace Ui {
 namespace {
 
 constexpr auto kDefaultWheelScrollLines = 3;
+bool SmoothScrollEnabledFlag = true;
 
 class WidgetCreator : public QWidget {
 public:
@@ -289,6 +290,14 @@ QPointF ScrollDeltaF(not_null<QWheelEvent*> e, bool touch) {
 
 QPoint ScrollDelta(not_null<QWheelEvent*> e, bool touch) {
 	return ScrollDeltaF(e, touch).toPoint();
+}
+
+void SetSmoothScrollEnabled(bool enabled) {
+	SmoothScrollEnabledFlag = enabled;
+}
+
+bool SmoothScrollEnabled() {
+	return SmoothScrollEnabledFlag;
 }
 
 std::optional<Qt::Orientation> ScrollDirectionLock::update(

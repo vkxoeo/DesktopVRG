@@ -86,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_round_corners.h"
 #include "ui/power_saving.h"
 #include "ui/screen_reader_mode.h"
+#include "ui/ui_utility.h"
 #include "storage/storage_domain.h"
 #include "storage/storage_databases.h"
 #include "storage/storage_folder_archive.h"
@@ -570,6 +571,7 @@ void Application::startSettingsAndBackground() {
 	checkSystemDarkMode();
 	Ui::SetScreenReaderModeDisabled(
 		settings().readPref<bool>(kScreenReaderModeDisabledKey));
+	Ui::SetSmoothScrollEnabled(Vrg::Conf::Bool("smooth_scroll", true));
 	base::unixtime::set_display_shift(Vrg::Conf::Int("time_shift_min", 0) * 60);
 	Vrg::ApplyVrgThemeOnce();
 	Vrg::ApplyDevThemeIfSet();

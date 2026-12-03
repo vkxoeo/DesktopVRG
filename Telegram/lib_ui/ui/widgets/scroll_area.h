@@ -16,6 +16,10 @@
 #include <QtWidgets/QScrollArea>
 #include <QtGui/QtEvents>
 
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
 namespace Ui {
 
 // Touch flick ignore 3px.
@@ -34,6 +38,71 @@ enum class TouchScrollState {
 };
 
 class ScrollArea;
+
+class SmoothScrollDriver final {
+public:
+	template <typename Clamp, typename Apply>
+	void start(
+			int current,
+			int delta,
+			Clamp &&clamp,
+			Apply &&apply) {
+		if (!animating()) {
+			_current = float64(current);
+			_target = current;
+		}
+		_target = clamp(_target + delta);
+		if (!animating() && _target == current) {
+			return;
+		}
+		_lastTime = crl::now();
+		if (!animating()) {
+			_anim.init([
+				this,
+				clamp = std::forward<Clamp>(clamp),
+				apply = std::forward<Apply>(apply)
+			](crl::time now) {
+				const auto dt = std::clamp(
+					now - _lastTime,
+					crl::time(1),
+					crl::time(50));
+				_lastTime = now;
+				_target = clamp(_target);
+				constexpr auto kTauMs = 55.0;
+				const auto factor = 1.0 - std::exp(-float64(dt) / kTauMs);
+				const auto diff = float64(_target) - _current;
+				if (std::abs(diff) < 0.6) {
+					const auto target = _target;
+					_current = float64(target);
+					apply(target);
+					return false;
+				}
+				_current += diff * factor;
+				return apply(int(std::lround(_current)));
+			});
+			_anim.start();
+		}
+	}
+
+	void stop() {
+		_anim.stop();
+	}
+
+	[[nodiscard]] bool animating() const {
+		return _anim.animating();
+	}
+
+	[[nodiscard]] int target() const {
+		return _target;
+	}
+
+private:
+	Animations::Basic _anim;
+	float64 _current = 0.;
+	int _target = 0;
+	crl::time _lastTime = 0;
+
+};
 
 struct ScrollToRequest {
 	ScrollToRequest(int ymin, int ymax)
@@ -237,9 +306,14 @@ private:
 	void touchResetSpeed();
 	void touchUpdateSpeed();
 	void touchDeaccelerate(int32 elapsed);
+	[[nodiscard]] bool handleSmoothWheel(not_null<QWheelEvent*> e);
 
 	bool _disabled = false;
 	bool _movingByScrollBar = false;
+	bool _inSmoothScroll = false;
+
+	SmoothScrollDriver _smoothScrollV;
+	SmoothScrollDriver _smoothScrollH;
 
 	const style::ScrollArea &_st;
 	object_ptr<ScrollBar> _horizontalBar, _verticalBar;

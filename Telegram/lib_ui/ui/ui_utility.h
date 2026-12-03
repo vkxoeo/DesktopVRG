@@ -144,6 +144,9 @@ void SetGeometryAndScreen(
 	not_null<QWheelEvent*> e,
 	bool touch = false);
 
+void SetSmoothScrollEnabled(bool enabled);
+[[nodiscard]] bool SmoothScrollEnabled();
+
 class ScrollDirectionLock final {
 public:
 	std::optional<Qt::Orientation> update(

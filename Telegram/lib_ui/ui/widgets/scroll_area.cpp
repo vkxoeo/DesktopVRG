@@ -647,8 +647,82 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 						phase);
 			}
 		}
+		if (SmoothScrollEnabled()
+			&& !_disabled
+			&& (ev->phase() == Qt::NoScrollPhase)
+			&& (ev->source() != Qt::MouseEventSynthesizedByApplication)
+			&& handleSmoothWheel(ev)) {
+			ev->accept();
+			return true;
+		}
 	}
 	return QScrollArea::viewportEvent(e);
+}
+
+bool ScrollArea::handleSmoothWheel(not_null<QWheelEvent*> e) {
+	const auto delta = ScrollDeltaF(e);
+	const auto weak = base::make_weak(this);
+	if ((scrollTopMax() > 0)
+		&& (std::abs(delta.y()) >= std::abs(delta.x())
+			|| scrollLeftMax() <= 0)) {
+		const auto step = -int(std::lround(delta.y()));
+		if (!step) {
+			return false;
+		}
+		const auto current = scrollTop();
+		const auto maxVal = scrollTopMax();
+		if (!_smoothScrollV.animating()
+			&& std::clamp(current + step, 0, maxVal) == current) {
+			return false;
+		}
+		_smoothScrollV.start(
+			current,
+			step,
+			[this](int pos) { return std::clamp(pos, 0, scrollTopMax()); },
+			[this, weak](int pos) {
+				if (!weak || _disabled || !SmoothScrollEnabled()) {
+					return false;
+				}
+				_inSmoothScroll = true;
+				verticalScrollBar()->setValue(
+					std::clamp(pos, 0, scrollTopMax()));
+				if (weak) {
+					_inSmoothScroll = false;
+				}
+				return weak != nullptr;
+			});
+		return true;
+	}
+	if ((scrollLeftMax() > 0) && (std::abs(delta.x()) > 0.)) {
+		const auto step = -int(std::lround(delta.x()));
+		if (!step) {
+			return false;
+		}
+		const auto current = scrollLeft();
+		const auto maxVal = scrollLeftMax();
+		if (!_smoothScrollH.animating()
+			&& std::clamp(current + step, 0, maxVal) == current) {
+			return false;
+		}
+		_smoothScrollH.start(
+			current,
+			step,
+			[this](int pos) { return std::clamp(pos, 0, scrollLeftMax()); },
+			[this, weak](int pos) {
+				if (!weak || _disabled || !SmoothScrollEnabled()) {
+					return false;
+				}
+				_inSmoothScroll = true;
+				horizontalScrollBar()->setValue(
+					std::clamp(pos, 0, scrollLeftMax()));
+				if (weak) {
+					_inSmoothScroll = false;
+				}
+				return weak != nullptr;
+			});
+		return true;
+	}
+	return false;
 }
 
 bool ScrollArea::filterOutTouchEvent(QEvent *e) {
@@ -778,6 +852,10 @@ void ScrollArea::touchScrollUpdated(const QPoint &screenPos) {
 
 void ScrollArea::disableScroll(bool dis) {
 	_disabled = dis;
+	if (_disabled) {
+		_smoothScrollV.stop();
+		_smoothScrollH.stop();
+	}
 	if (_disabled && _st.hiding) {
 		_horizontalBar->hideTimeout(0);
 		_verticalBar->hideTimeout(0);
@@ -810,6 +888,7 @@ bool ScrollArea::touchScroll(const QPoint &delta) {
 	} else if (direction == Qt::Vertical) {
 		scrollToY(now);
 	} else {
+		_smoothScrollH.stop();
 		horizontalScrollBar()->setValue(now);
 	}
 	return true;
@@ -905,10 +984,16 @@ int ScrollArea::computeScrollToY(int toTop, int toBottom) {
 }
 
 void ScrollArea::scrollToX(int toLeft, int toRight) {
+	if (!_inSmoothScroll) {
+		_smoothScrollH.stop();
+	}
 	horizontalScrollBar()->setValue(computeScrollToX(toLeft, toRight));
 }
 
 void ScrollArea::scrollToY(int toTop, int toBottom) {
+	if (!_inSmoothScroll) {
+		_smoothScrollV.stop();
+	}
 	verticalScrollBar()->setValue(computeScrollToY(toTop, toBottom));
 }
 
@@ -961,6 +1046,10 @@ bool ScrollArea::focusNextPrevChild(bool next) {
 
 void ScrollArea::setMovingByScrollBar(bool movingByScrollBar) {
 	_movingByScrollBar = movingByScrollBar;
+	if (_movingByScrollBar) {
+		_smoothScrollV.stop();
+		_smoothScrollH.stop();
+	}
 }
 
 rpl::producer<> ScrollArea::scrolls() const {

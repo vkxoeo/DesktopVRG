@@ -1,0 +1,75 @@
+name: Linux
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Free up disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build vrg:centos_env with Qt6Multimedia
+        run: |
+          cat << 'EOF' > /tmp/Dockerfile.vrg_env
+          FROM ghcr.io/telegramdesktop/tdesktop/centos_env:latest
+          USER root
+          RUN git clone --branch v6.11.2 --depth=1 https://github.com/qt/qtmultimedia.git /tmp/qtmultimedia \
+           && cd /tmp/qtmultimedia \
+           && /usr/local/bin/qt-cmake -B build -G Ninja \
+                -DCMAKE_INSTALL_PREFIX=/usr/local \
+                -DBUILD_SHARED_LIBS=OFF \
+                -DBUILD_WITH_PCH=OFF \
+                -DFFMPEG_DIR=/usr/local \
+           && cmake --build build -j$(nproc) \
+           && cmake --install build \
+           && rm -rf /tmp/qtmultimedia
+          USER user
+          EOF
+          DOCKER_BUILDKIT=1 docker build -t vrg:centos_env -f /tmp/Dockerfile.vrg_env /tmp
+
+      - name: Configure and build DesktopVRG
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          if [ -z "$API_ID" ] || [ -z "$API_HASH" ]; then
+            echo "TDESKTOP_API_ID and TDESKTOP_API_HASH secrets are required."
+            exit 1
+          fi
+          docker run --rm \
+            -u $(id -u):$(id -g) \
+            -v "$PWD:/usr/src/tdesktop" \
+            -w /usr/src/tdesktop/Telegram \
+            vrg:centos_env \
+            bash -c "./configure.sh -D TDESKTOP_API_ID=$API_ID -D TDESKTOP_API_HASH=$API_HASH && cmake --build ../out --config Release -- -j$(nproc)"
+
+      - name: Package binary
+        run: |
+          ls -la out/Release
+          mkdir -p dist
+          if [ -f out/Release/Telegram ]; then
+            cp out/Release/Telegram dist/VRG
+          else
+            cp out/Release/* dist/
+          fi
+          strip dist/* || true
+          chmod +x dist/* || true
+          ls -lh dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DesktopVRG-linux-x64
+          path: dist/
+          retention-days: 14

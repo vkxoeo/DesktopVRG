@@ -12,11 +12,13 @@ Licensed under GPLv3 with the same exceptions as the upstream project.
 #include "vrg/music/vrg_music_section.h"
 #include "vrg/music/vrg_soundcloud_client.h"
 #include "ui/layers/generic_box.h"
+#include "ui/ui_utility.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/widgets/scroll_area.h"
 #include "styles/style_boxes.h"
 #include "styles/style_settings.h"
 #include "window/window_peer_menu.h"
@@ -81,6 +83,86 @@ namespace {
 
 [[nodiscard]] bool LightUi() {
 	return st::windowBg->c.lightness() >= 128;
+}
+
+class SmoothWheelFilter final : public QObject {
+public:
+	explicit SmoothWheelFilter(QAbstractScrollArea *area)
+	: QObject(area)
+	, _area(area) {
+		if (area && area->viewport()) {
+			area->viewport()->installEventFilter(this);
+			if (const auto bar = area->verticalScrollBar()) {
+				connect(bar, &QScrollBar::sliderPressed, this, [this] {
+					_driver.stop();
+				});
+			}
+		}
+	}
+
+protected:
+	bool eventFilter(QObject *obj, QEvent *e) override {
+		if (e->type() != QEvent::Wheel
+			|| !Ui::SmoothScrollEnabled()
+			|| !_area) {
+			return false;
+		}
+		const auto ev = static_cast<QWheelEvent*>(e);
+		if (ev->phase() != Qt::NoScrollPhase
+			|| ev->source() == Qt::MouseEventSynthesizedByApplication) {
+			return false;
+		}
+		const auto bar = _area->verticalScrollBar();
+		if (!bar || bar->maximum() <= bar->minimum()) {
+			return false;
+		}
+		const auto delta = Ui::ScrollDeltaF(ev);
+		const auto step = -int(std::lround(delta.y()));
+		if (!step) {
+			return false;
+		}
+		const auto minVal = bar->minimum();
+		const auto maxVal = bar->maximum();
+		const auto current = bar->value();
+		if (!_driver.animating()
+			&& std::clamp(current + step, minVal, maxVal) == current) {
+			return false;
+		}
+		const auto areaGuard = QPointer<QAbstractScrollArea>(_area);
+		_driver.start(
+			current,
+			step,
+			[areaGuard](int pos) {
+				if (!areaGuard || !areaGuard->verticalScrollBar()) {
+					return pos;
+				}
+				const auto b = areaGuard->verticalScrollBar();
+				return std::clamp(pos, b->minimum(), b->maximum());
+			},
+			[areaGuard](int pos) {
+				if (!areaGuard
+					|| !areaGuard->verticalScrollBar()
+					|| !Ui::SmoothScrollEnabled()) {
+					return false;
+				}
+				const auto b = areaGuard->verticalScrollBar();
+				b->setValue(std::clamp(pos, b->minimum(), b->maximum()));
+				return true;
+			});
+		ev->accept();
+		return true;
+	}
+
+private:
+	QPointer<QAbstractScrollArea> _area;
+	Ui::SmoothScrollDriver _driver;
+
+};
+
+void InstallSmoothWheel(QAbstractScrollArea *area) {
+	if (area) {
+		new SmoothWheelFilter(area);
+	}
 }
 
 [[nodiscard]] QColor LightVariant(const QColor &c) {
@@ -863,8 +945,12 @@ protected:
 			_targetScroll - e->angleDelta().y() * 0.6,
 			0.0,
 			std::max(_totalH, 0.0));
-		_currentScroll = _targetScroll;
-		update();
+		if (Ui::SmoothScrollEnabled()) {
+			startAnimation();
+		} else {
+			_currentScroll = _targetScroll;
+			update();
+		}
 	}
 
 	void mouseReleaseEvent(QMouseEvent *e) override {
@@ -2097,6 +2183,7 @@ protected:
 		list->setFocusPolicy(Qt::NoFocus);
 		list->setFrameShape(QFrame::NoFrame);
 		list->setContextMenuPolicy(Qt::CustomContextMenu);
+		InstallSmoothWheel(list);
 		SetQss(list, QStringLiteral(
 			"QListView { background: transparent; border: none; outline: none; }"
 			"QScrollBar:vertical { background: transparent; width: 8px; margin: 4px 2px 4px 0; }"
@@ -2821,6 +2908,7 @@ void VRGMusicWidget::setupUi() {
 	_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	_list->setUniformItemSizes(true);
 	_list->setFocusPolicy(Qt::NoFocus);
+	InstallSmoothWheel(_list);
 
 	_list->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(_list, &QWidget::customContextMenuRequested, this, [this](const QPoint &pt) {
@@ -2881,6 +2969,7 @@ void VRGMusicWidget::setupUi() {
 	const auto playlistsScroll = new QScrollArea(this);
 	playlistsScroll->setWidgetResizable(true);
 	playlistsScroll->setFrameShape(QFrame::NoFrame);
+	InstallSmoothWheel(playlistsScroll);
 	SetQss(playlistsScroll, QStringLiteral("background: #000000; border: none;"));
 	_playlistsContainer = new QWidget(playlistsScroll);
 	SetQss(_playlistsContainer, QStringLiteral("background: #000000;"));

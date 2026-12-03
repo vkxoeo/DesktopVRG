@@ -1831,7 +1831,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 		p.translate(gestureShift, 0);
 	}
 	const auto selectionModeResult = delegate()->elementInSelectionMode(this);
-	const auto selectionTranslation = (!context.skipSelectionCheck && !Vrg::Shot::HideTime() && selectionModeResult.progress > 0)
+	const auto selectionTranslation = (!context.skipSelectionCheck && !Vrg::Shot::IsRendering() && selectionModeResult.progress > 0)
 		? (selectionModeResult.progress
 			* AdditionalSpaceForSelectionCheckbox(this, g))
 		: 0;
@@ -2343,7 +2343,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 	if (selectionTranslation) {
 		p.translate(-selectionTranslation, 0);
 	}
-	if (selectionModeResult.progress && !context.skipSelectionCheck && !Vrg::Shot::HideTime()) {
+	if (selectionModeResult.progress && !context.skipSelectionCheck && !Vrg::Shot::IsRendering()) {
 		if (!context.skipSelectionCheck) {
 			const auto progress = selectionModeResult.progress;
 			if (progress <= 1.) {
@@ -2565,6 +2565,23 @@ void Message::paintFromName(
 		const PaintContext &context) const {
 	const auto item = data();
 	if (!displayFromName()) {
+		return;
+	}
+	if (Vrg::Shot::Anonymize()) {
+		const auto from = displayFrom();
+		const auto nameFg = FromNameFg(
+			context,
+			colorIndex(),
+			colorCollectible());
+		const auto anonName = Vrg::Shot::AnonymizedName(
+			from ? from->id.value : 0);
+		p.setFont(st::msgNameFont);
+		p.setPen(nameFg);
+		p.drawText(
+			trect.left(),
+			trect.top() + st::msgNameFont->ascent,
+			st::msgNameFont->elided(anonName, trect.width()));
+		trect.setY(trect.y() + st::msgNameFont->height);
 		return;
 	}
 	const auto badgeWidth = rightBadgeWidth();
@@ -3954,8 +3971,11 @@ bool Message::hasFromPhoto() const {
 	if (isHidden()) {
 		return false;
 	}
-	if (Vrg::Shot::HideTime()) {
-		return true;
+	if (Vrg::Shot::IsRendering()) {
+		if (Vrg::Shot::HideSender()) {
+			return false;
+		}
+		return !hasOutLayout();
 	}
 	switch (context()) {
 	case Context::AdminLog:
@@ -5854,8 +5874,11 @@ bool Message::allowTextSelectionByHandler(
 }
 
 bool Message::hasFromName() const {
-	if (Vrg::Shot::HideTime()) {
-		return true;
+	if (Vrg::Shot::IsRendering()) {
+		if (Vrg::Shot::HideSender()) {
+			return false;
+		}
+		return !hasOutLayout();
 	}
 	switch (context()) {
 	case Context::AdminLog:
@@ -5905,8 +5928,8 @@ bool Message::hasFromName() const {
 }
 
 bool Message::displayFromName() const {
-	if (Vrg::Shot::HideTime()) {
-		if (data()->isSponsored()) {
+	if (Vrg::Shot::IsRendering()) {
+		if (Vrg::Shot::HideSender() || hasOutLayout() || data()->isSponsored()) {
 			return false;
 		}
 		return !isAttachedToPrevious();
@@ -5922,7 +5945,7 @@ bool Message::displayForwardedFrom() const {
 }
 
 bool Message::hasOutLayout() const {
-	if (Vrg::Shot::HideTime()) {
+	if (Vrg::Shot::ForceIncoming()) {
 		return false;
 	}
 	if (context() == Context::WelcomeMessages) {

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "vrg/vrg_conf.h"
 #include "vrg/vrg_shot.h"
+#include "vrg/vrg_shot_box.h"
 #include "ui/userpic_view.h"
 #include <QtGui/QClipboard>
 
@@ -2159,129 +2160,40 @@ void ListWidget::takeSelectionShot() {
 	if (_selected.empty()) {
 		return;
 	}
-	auto selectedElements = std::vector<not_null<Element*>>();
-	for (const auto &view : _items) {
-		if (_selected.contains(view->data()->fullId())) {
-			selectedElements.push_back(view);
-		}
-	}
-	if (selectedElements.empty()) {
-		return;
-	}
-
-	Vrg::Shot::SetHideTime(true);
-	for (const auto &view : selectedElements) {
-		view->resizeGetHeight(view->width());
-	}
-	const auto guard = gsl::finally([&] {
-		Vrg::Shot::SetHideTime(false);
-		for (const auto &view : selectedElements) {
-			view->resizeGetHeight(view->width());
-		}
-		update();
-	});
-
-	const auto padding = 16;
-	const auto photoSize = st::msgPhotoSize;
-	auto contentHeight = 0;
-	auto minX = width();
-	auto maxX = 0;
-	for (const auto &view : selectedElements) {
-		contentHeight += view->height();
-		const auto inner = view->innerGeometry();
-		if (inner.isValid() && inner.width() > 0) {
-			const auto left = inner.x() - photoSize - 14;
-			const auto right = inner.x() + inner.width() + 12;
-			minX = std::min(minX, left);
-			maxX = std::max(maxX, right);
-		}
-	}
-	if (contentHeight <= 0) {
-		return;
-	}
-	const auto fullHeight = contentHeight + 2 * padding;
-	const auto fullWidth = width();
-
-	// Render only the needed columns instead of the whole chat width.
-	auto cropX = std::clamp(minX - 12, 0, fullWidth);
-	auto cropRight = std::clamp(maxX + 12, 0, fullWidth);
-	if (!(cropRight > cropX && (cropRight - cropX) < fullWidth - 30)) {
-		cropX = 0;
-		cropRight = fullWidth;
-	}
-	const auto cropWidth = cropRight - cropX;
-
-	const auto ratio = style::DevicePixelRatio();
-	auto image = QImage(
-		cropWidth * ratio,
-		fullHeight * ratio,
-		QImage::Format_ARGB32_Premultiplied);
-	image.setDevicePixelRatio(ratio);
-	image.fill(QColor(0, 0, 0));
-
-	{
-		Painter p(&image);
-		p.translate(-cropX, 0);
-		p.setRenderHint(QPainter::Antialiasing);
-		p.setRenderHint(QPainter::SmoothPixmapTransform);
-		p.setRenderHint(QPainter::TextAntialiasing);
-
-		_pathGradient->startFrame(
-			0,
-			fullWidth,
-			std::min(st::msgMaxWidth / 2, fullWidth / 2));
-
-		auto clip = QRect(0, 0, fullWidth, fullHeight);
-		auto context = preparePaintContext(clip);
-		context.selection = {};
-		context.fullMessageSelected = false;
-		context.messageSelection = nullptr;
-		context.skipSelectionCheck = true;
-
-		auto currentY = padding;
-		for (size_t i = 0; i < selectedElements.size(); ++i) {
-			const auto &view = selectedElements[i];
-			const auto item = view->data();
-
-			auto itemContext = context.translated(0, -currentY);
-			itemContext.outbg = false;
-			itemContext.selection = {};
-			itemContext.fullMessageSelected = false;
-			itemContext.messageSelection = nullptr;
-			itemContext.skipSelectionCheck = true;
-
-			p.save();
-			p.translate(0, currentY);
-			view->draw(p, itemContext);
-			p.restore();
-
-			// Draw userpic for all messages (both incoming and outgoing)
-			const auto from = item->displayFrom();
-			const auto nextView = (i + 1 < selectedElements.size()) ? selectedElements[i + 1].get() : nullptr;
-			const auto nextItem = nextView ? nextView->data().get() : nullptr;
-			const auto isLastFromUser = !nextItem
-				|| (nextItem->displayFrom() != from)
-				|| !view->isAttachedToNext();
-
-			if (isLastFromUser && from) {
-				const auto inner = view->innerGeometry();
-				const auto photoX = inner.isValid()
-					? (inner.x() - photoSize - 8)
-					: st::historyPhotoLeft;
-				const auto photoY = currentY + view->height() - view->marginBottom() - photoSize;
-				Ui::PeerUserpicView userpicView;
-				from->paintUserpic(p, userpicView, photoX, photoY, photoSize, true);
+	const auto collectElements = [this] {
+		auto result = std::vector<not_null<Element*>>();
+		for (const auto &view : _items) {
+			if (_selected.contains(view->data()->fullId())) {
+				result.push_back(view);
 			}
-
-			currentY += view->height();
 		}
+		return result;
+	};
+	if (collectElements().empty()) {
+		return;
 	}
-
-	Vrg::Shot::CopyToClipboard(std::move(image));
-
-	_delegate->listUiShow()->showToast(u"Снимок скопирован в буфер"_q);
-
-	cancelSelection();
+	const auto weak = base::make_weak(this);
+	const auto show = _delegate->listUiShow();
+	const auto render = [=](const Vrg::Shot::Options &options) -> QImage {
+		if (!weak) {
+			return {};
+		}
+		const auto elements = collectElements();
+		return Vrg::ShotBox::RenderElements(
+			elements,
+			width(),
+			_delegate->listChatTheme(),
+			_pathGradient.get(),
+			[=](QRect clip) { return preparePaintContext(clip); },
+			[=] { update(); },
+			options);
+	};
+	const auto finish = [=] {
+		if (weak) {
+			cancelSelection();
+		}
+	};
+	Vrg::ShotBox::ShowBox(show, render, finish);
 }
 
 void ListWidget::setChooseReportReason(Data::ReportInput reportInput) {
