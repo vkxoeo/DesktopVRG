@@ -28,10 +28,12 @@ jobs:
            && echo "Detected Qt version: $QT_VER" \
            && git clone --branch "v${QT_VER}" --depth=1 https://github.com/qt/qtmultimedia.git /tmp/qtmultimedia \
            && cd /tmp/qtmultimedia \
+           && sed -i '/multimediatestlib/d' src/CMakeLists.txt \
            && /usr/local/bin/qt-cmake -B build -G Ninja \
                 -DCMAKE_INSTALL_PREFIX=/usr/local \
                 -DBUILD_SHARED_LIBS=OFF \
                 -DBUILD_WITH_PCH=OFF \
+                -DBUILD_TESTING=OFF \
                 -DFFMPEG_DIR=/usr/local \
            && cmake --build build -j$(nproc) \
            && cmake --install build \
